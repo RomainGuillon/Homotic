@@ -235,6 +235,7 @@ def onglet(request):
         {
             "active_tab": "module:heure_demarrage",
             "r": resultat,
+            "nuit": calcul.comparaison_nuit_du_jour(),
             "params": {
                 "temp_chauffe_ete": api.temp_chauffe_ete(),
                 "temp_chauffe_hiver": api.temp_chauffe_hiver(),

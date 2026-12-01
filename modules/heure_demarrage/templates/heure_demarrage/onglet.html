@@ -121,39 +121,12 @@
          ni pour un test, ni pour une recherche dans la page. {% endcomment %}
       <p class="small text-secondary mt-2 mb-0">
         Recalcul de la journée : les heures creuses sont déjà passées, elles ne sont pas comparées. Le meilleur créneau solaire restant est retenu.</p>
-    {% elif r.cout_nuit is not None %}
-      <table class="table table-sm align-middle mb-0" style="max-width:680px">
-        <thead><tr><th>Comparaison des coûts</th><th class="text-end">Détail</th><th class="text-end">Coût</th></tr></thead>
-        <tbody>
-          <tr {% if r.mode == "solaire" %}class="table-active"{% endif %}>
-            <td><strong>Journée (solaire)</strong>
-              {% if r.creneau %}<br><span class="small text-secondary">à {{ r.creneau.debut|date:"H:i" }}</span>{% endif %}</td>
-            <td class="text-end small text-secondary">
-              {% if r.cout_jour is not None %}
-                besoin {{ r.besoin_kwh|floatformat:2 }} − surplus {{ r.creneau.surplus_kwh|floatformat:2 }} kWh<br>
-                = {{ r.part_reseau_kwh|floatformat:2 }} kWh réseau × {{ r.prix_hp|floatformat:4 }} € (HP {{ r.couleur }})<br>
-                <span class="text-success">{{ r.part_solaire_kwh|floatformat:2 }} kWh solaire gratuits</span>
-              {% else %}
-                pas de créneau solaire chiffrable
-              {% endif %}</td>
-            <td class="text-end">
-              {% if r.cout_jour is not None %}<strong>{{ r.cout_jour|floatformat:3 }} €</strong>{% else %}—{% endif %}</td>
-          </tr>
-          <tr {% if r.mode == "nuit" %}class="table-active"{% endif %}>
-            <td><strong>Nuit (heures creuses)</strong><br>
-              <span class="small text-secondary">à {{ r.heure_nuit }}</span></td>
-            <td class="text-end small text-secondary">
-              {{ r.besoin_kwh|floatformat:2 }} kWh × {{ r.prix_hc|floatformat:4 }} € (HC {{ r.couleur }})</td>
-            <td class="text-end"><strong>{{ r.cout_nuit|floatformat:3 }} €</strong></td>
-          </tr>
-        </tbody>
-      </table>
-      {% if r.gain is not None %}
-        <p class="small text-secondary mt-2 mb-0">Écart : <strong>{{ r.gain|floatformat:3 }} €</strong> en faveur de
-          {% if r.cout_jour <= r.cout_nuit %}la journée solaire{% else %}la nuit{% endif %}.
-          {% if not r.optimiser %}<span class="text-warning">Réglage « optimiser » sur non : la décision ignore ces coûts.</span>{% endif %}
-          {% if r.jour_garde %}<span class="text-warning">Moins de {{ r.seuil_nuit_cts|floatformat:"-2" }} ct d'écart : la chauffe reste en journée.</span>{% endif %}</p>
+      {% if nuit %}
+        <p class="small mt-3 mb-2">Comparaison du calcul de <strong>{{ nuit.quand|date:"H:i" }}</strong></p>
+        {% include "heure_demarrage/_comparaison_couts.html" with c=nuit %}
       {% endif %}
+    {% elif r.cout_nuit is not None %}
+      {% include "heure_demarrage/_comparaison_couts.html" with c=r %}
     {% endif %}
 
     {% if r.detail %}

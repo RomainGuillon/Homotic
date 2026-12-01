@@ -49,6 +49,10 @@ tableau de bord, les infos du module et les déclencheurs de scénario. Sinon
 l'heure retenue se déplacerait toute seule au fil de la journée : le calcul
 ne considère que les créneaux à venir, donc à 12h30 le créneau de 12h30 n'est
 déjà plus candidat et l'heure recule devant l'horloge.
+
+Le dernier calcul de nuit chiffré est aussi gardé à part (réglage
+``comparaison_nuit``) : les recalculs de la journée ne comparent pas, mais
+l'onglet continue de montrer ce que la comparaison de la nuit avait donné.
 """
 
 import json
@@ -59,6 +63,7 @@ from core.services import get_setting, get_variable, journal, set_setting
 
 MODULE = "heure_demarrage"
 CLE_DERNIER = "dernier_calcul"
+CLE_COMPARAISON_NUIT = "comparaison_nuit"
 VARIABLE_HEURE = "heure_demarrage_chauffe_eau"
 
 from . import api
@@ -461,14 +466,17 @@ def _deserialiser(valeur):
     return valeur
 
 
-def _precedent_calcul():
-    """Le calcul mémorisé tel qu'il a été calculé, sans l'heure forcée à la main.
+def _lire_calcul(cle: str) -> dict | None:
+    """Relit un calcul mémorisé, tel qu'il a été calculé.
 
-    ``dernier_resultat()`` fait primer la variable modifiable à la main : très
-    bien pour l'affichage, faux pour comparer deux calculs entre eux. On relit
-    donc la photo brute.
+    Args:
+        cle: nom du réglage qui porte le calcul.
+
+    Returns:
+        Le calcul, ``quand`` converti en date, ou ``None`` s'il est absent ou
+        illisible.
     """
-    raw = get_setting(CLE_DERNIER, module=MODULE)
+    raw = get_setting(cle, module=MODULE)
     if not raw:
         return None
     try:
@@ -482,6 +490,29 @@ def _precedent_calcul():
         except ValueError:
             precedent["quand"] = None
     return precedent
+
+
+def _precedent_calcul():
+    """Le calcul mémorisé tel qu'il a été calculé, sans l'heure forcée à la main.
+
+    ``dernier_resultat()`` fait primer la variable modifiable à la main : très
+    bien pour l'affichage, faux pour comparer deux calculs entre eux. On relit
+    donc la photo brute.
+    """
+    return _lire_calcul(CLE_DERNIER)
+
+
+def comparaison_nuit_du_jour() -> dict | None:
+    """Le dernier calcul de nuit chiffré aujourd'hui.
+
+    Returns:
+        Le calcul, ou ``None`` s'il n'y en a pas eu aujourd'hui.
+    """
+    calcul_nuit = _lire_calcul(CLE_COMPARAISON_NUIT)
+    quand = (calcul_nuit or {}).get("quand")
+    if not isinstance(quand, datetime) or quand.date() != date.today():
+        return None
+    return calcul_nuit
 
 
 def _heure_creneau(creneau):
@@ -615,12 +646,23 @@ def _comparer(precedent, resultat):
     return comparaison
 
 
-def memoriser(resultat):
-    """Enregistre le résultat d'un calcul comme référence courante."""
+def _enregistrer_calcul(cle: str, resultat: dict) -> None:
+    """Écrit un calcul daté dans un réglage du module."""
     charge = _serialiser(dict(resultat))
     charge["quand"] = datetime.now().isoformat()
-    set_setting(CLE_DERNIER, json.dumps(charge), module=MODULE)
+    set_setting(cle, json.dumps(charge), module=MODULE)
+
+
+def memoriser(resultat):
+    """Enregistre le résultat d'un calcul comme référence courante."""
+    _enregistrer_calcul(CLE_DERNIER, resultat)
     return resultat
+
+
+def _memoriser_comparaison_nuit(resultat: dict) -> None:
+    """Garde à part un calcul de nuit chiffré, pour l'afficher en journée."""
+    if resultat["arbitrage"] == "nuit" and resultat["cout_nuit"] is not None:
+        _enregistrer_calcul(CLE_COMPARAISON_NUIT, resultat)
 
 
 def _resultat_vide(erreur):
@@ -840,6 +882,7 @@ def _finaliser(resultat, tracer):
         )
     # Tout calcul devient la nouvelle référence lue par le reste de l'appli.
     memoriser(resultat)
+    _memoriser_comparaison_nuit(resultat)
     resultat["quand"] = datetime.now()
     resultat["perime"] = False
     resultat["jamais_calcule"] = False

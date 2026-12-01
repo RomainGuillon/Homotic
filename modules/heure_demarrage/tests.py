@@ -2008,6 +2008,39 @@ class ArbitrageJourSansNuitAffichee(TestCase):
         self.assertContains(page, "Coût de la chauffe retenue")
         self.assertContains(page, "les heures creuses sont déjà passées")
 
+    def test_recalcul_de_jour_rappelle_la_comparaison_de_la_nuit(self):
+        self._calculer("nuit")
+        self._calculer("jour")
+        page = self.client.get(self.URL)
+        self.assertContains(page, "Comparaison du calcul de")
+        self.assertContains(page, "Nuit (heures creuses)")
+        self.assertContains(page, "Coût de la chauffe retenue")
+
+    def test_comparaison_de_la_veille_non_rappelee(self):
+        self._calculer("nuit")
+        hier = json.loads(
+            get_setting(calcul.CLE_COMPARAISON_NUIT, module=api.MODULE)
+        )
+        hier["quand"] = (datetime.now() - timedelta(days=1)).isoformat()
+        set_setting(
+            calcul.CLE_COMPARAISON_NUIT, json.dumps(hier), module=api.MODULE
+        )
+        self._calculer("jour")
+        self.assertIsNone(calcul.comparaison_nuit_du_jour())
+        self.assertNotContains(self.client.get(self.URL), "Nuit (heures creuses)")
+
+    def test_recalcul_de_jour_ne_remplace_pas_la_comparaison_de_la_nuit(self):
+        self._calculer("nuit")
+        avant = calcul.comparaison_nuit_du_jour()
+        self._calculer("jour")
+        self.assertEqual(calcul.comparaison_nuit_du_jour(), avant)
+
+    def test_calcul_de_nuit_sans_tarifs_non_memorise(self):
+        with mock.patch.object(calcul, "_forecast_points", return_value=(self.POINTS, "")), \
+                mock.patch.object(calcul, "_tarifs", return_value=None):
+            calcul.calculer(arbitrage="nuit")
+        self.assertIsNone(calcul.comparaison_nuit_du_jour())
+
     def test_arbitrage_jour_n_accuse_pas_le_reglage_optimiser(self):
         """« optimiser » est sur oui : lui imputer l'absence de comparaison est faux."""
         self._calculer("jour")
