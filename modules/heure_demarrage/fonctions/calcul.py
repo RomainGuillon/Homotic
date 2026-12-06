@@ -348,7 +348,13 @@ def detail_texte(r):
             )
     else:
         # --- Coût de la chauffe en journée ---
-        if r.get("cout_jour") is not None:
+        if r.get("cout_jour") is not None and not r.get("creneau"):
+            lignes.append(
+                f"COÛT JOUR (sans créneau solaire) : {r['besoin_kwh']:.2f} kWh "
+                f"achetés au réseau en HP × {r['prix_hp']:.4f} € "
+                f"→ {r['cout_jour']:.3f} €."
+            )
+        elif r.get("cout_jour") is not None:
             c = r["creneau"]
             lignes.append(
                 f"COÛT JOUR ({c['debut'].astimezone():%H:%M}) : besoin "
@@ -832,6 +838,17 @@ def calculer(tracer=False, arbitrage="nuit"):
                 "part_solaire_kwh": creneau["couvert_kwh"],
                 "part_reseau_kwh": creneau["import_kwh"],
                 "cout_jour": creneau["import_kwh"] * prix_hp,
+            })
+            resultat["gain"] = abs(resultat["cout_jour"] - resultat["cout_nuit"])
+        elif arbitrage == "nuit":
+            # Aucun créneau solaire exploitable : chauffer de jour, c'est
+            # tout acheter au réseau en heures pleines. On le chiffre quand
+            # même, pour que la comparaison avec la nuit reste lisible ; la
+            # décision, elle, bascule déjà sur les heures creuses (étape 3).
+            resultat.update({
+                "part_solaire_kwh": 0.0,
+                "part_reseau_kwh": besoin,
+                "cout_jour": besoin * prix_hp,
             })
             resultat["gain"] = abs(resultat["cout_jour"] - resultat["cout_nuit"])
 

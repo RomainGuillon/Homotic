@@ -1286,6 +1286,16 @@ class EcartMinimalPourLaNuit(TestCase):
         self.assertEqual(r["mode"], "nuit")
         self.assertFalse(r["jour_garde"])
 
+    def test_sans_creneau_le_cout_de_jour_est_chiffre_tout_au_reseau(self):
+        # Pas de solaire exploitable : la journée coûte tout le besoin en
+        # heures pleines, et l'écart avec la nuit reste affiché.
+        r = self._calculer(0.2)
+        self.assertAlmostEqual(r["cout_jour"], r["besoin_kwh"] * 0.1609)
+        self.assertEqual(r["part_solaire_kwh"], 0.0)
+        self.assertAlmostEqual(r["part_reseau_kwh"], r["besoin_kwh"])
+        self.assertAlmostEqual(r["gain"], r["cout_jour"] - r["cout_nuit"])
+        self.assertIn("COÛT JOUR (sans créneau solaire)", " ".join(r["detail"]))
+
     def test_sans_optimiser_le_seuil_ne_joue_pas(self):
         set_setting("optimiser", "non", module=api.MODULE)
         r = self._calculer(0.5, self.ROUGE)
