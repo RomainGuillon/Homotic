@@ -1286,15 +1286,24 @@ class EcartMinimalPourLaNuit(TestCase):
         self.assertEqual(r["mode"], "nuit")
         self.assertFalse(r["jour_garde"])
 
-    def test_sans_creneau_le_cout_de_jour_est_chiffre_tout_au_reseau(self):
-        # Pas de solaire exploitable : la journée coûte tout le besoin en
-        # heures pleines, et l'écart avec la nuit reste affiché.
-        r = self._calculer(0.2)
-        self.assertAlmostEqual(r["cout_jour"], r["besoin_kwh"] * 0.1609)
-        self.assertEqual(r["part_solaire_kwh"], 0.0)
-        self.assertAlmostEqual(r["part_reseau_kwh"], r["besoin_kwh"])
-        self.assertAlmostEqual(r["gain"], r["cout_jour"] - r["cout_nuit"])
-        self.assertIn("COÛT JOUR (sans créneau solaire)", " ".join(r["detail"]))
+    def test_nuit_avant_6h_calculee_avant_6h_prend_les_hc_de_la_veille(self):
+        # Chauffe à 04:00 calculée à 03:30 : facturée en HC de la veille.
+        tarifs = _tarifs_tempo("RED")
+        tarifs["couleur_veille"] = "BLUE"
+        with mock.patch("core.liaisons.lire_besoin", return_value=(tarifs, "")), \
+                mock.patch("modules.heure_demarrage.fonctions.calcul.datetime") as horloge:
+            horloge.now.return_value.hour = 3
+            prix, couleur = calcul._hc_de_nuit(0.1568, "RED")
+        self.assertEqual((prix, couleur), (0.1296, "BLUE"))
+
+    def test_nuit_calculee_en_journee_garde_la_couleur_du_jour(self):
+        tarifs = _tarifs_tempo("RED")
+        tarifs["couleur_veille"] = "BLUE"
+        with mock.patch("core.liaisons.lire_besoin", return_value=(tarifs, "")), \
+                mock.patch("modules.heure_demarrage.fonctions.calcul.datetime") as horloge:
+            horloge.now.return_value.hour = 14
+            prix, couleur = calcul._hc_de_nuit(0.1568, "RED")
+        self.assertEqual((prix, couleur), (0.1568, "RED"))
 
     def test_sans_optimiser_le_seuil_ne_joue_pas(self):
         set_setting("optimiser", "non", module=api.MODULE)

@@ -27,7 +27,8 @@ On retient la fenêtre dont l'import est le plus faible, et la plus tôt à
 import égal.
 
     COÛT JOUR = import × prix du kWh en heures pleines (couleur du jour)
-    COÛT NUIT = besoin du ballon × prix du kWh en heures creuses
+    COÛT NUIT = besoin du ballon × prix du kWh en heures creuses (celles de
+                la veille pour une chauffe avant 6h calculée avant 6h)
 
 Le solaire autoconsommé ne coûte rien : aucun manque à gagner de revente
 n'entre dans le calcul. Si « optimiser » est coché, la nuit ne l'emporte que
@@ -275,6 +276,34 @@ def _tarifs():
     return prix["HP"], prix["HC"], couleur
 
 
+def _hc_de_nuit(prix_hc, couleur):
+    """(prix HC, couleur) de la chauffe de nuit.
+
+    Le jour Tempo court de 6h à 6h : une chauffe à 04:00, calculée à 03:30,
+    est facturée aux heures creuses de la VEILLE, pas à celles du jour qui
+    commence à 6h. Calculée la veille au soir ou en journée pour la nuit
+    suivante, elle relève au contraire de la couleur du jour. Sans couleur de
+    la veille publiée, on garde le prix du jour.
+    """
+    from core.liaisons import lire_besoin
+
+    tarifs, _err = lire_besoin(MODULE, "tarifs_jour")
+    if not tarifs:
+        return prix_hc, couleur
+    try:
+        heure_chauffe = int(str(api.heure_nuit()).split(":")[0])
+    except (ValueError, TypeError):
+        return prix_hc, couleur
+    hc_fin = tarifs.get("hc_fin", 6)
+    if heure_chauffe >= hc_fin or datetime.now().hour >= hc_fin:
+        return prix_hc, couleur
+    veille = tarifs.get("couleur_veille")
+    prix = (tarifs.get("prix") or {}).get(veille)
+    if not prix:
+        return prix_hc, couleur
+    return prix["HC"], veille
+
+
 def detail_texte(r):
     """Explication lisible du calcul, coûts détaillés (Journal et onglet).
 
@@ -296,7 +325,12 @@ def detail_texte(r):
         if r.get("couleur"):
             lignes.append(
                 f"Tarifs du jour ({r['couleur']}) : HP {r['prix_hp']:.4f} €/kWh, "
-                f"HC {r['prix_hc']:.4f} €/kWh."
+                f"HC {r['prix_hc']:.4f} €/kWh"
+                + (
+                    f" (couleur de la veille : {r['couleur_hc']})."
+                    if r.get("couleur_hc") not in (None, r["couleur"])
+                    else "."
+                )
             )
         else:
             lignes.append(
@@ -682,7 +716,7 @@ def _resultat_vide(erreur):
         ("heure", "mode", "creneau", "saison", "duree_min", "optimiser",
          "heure_nuit", "besoin_kwh", "talon_kwh_h", "cout_jour", "cout_nuit",
          "gain", "couleur", "prix_hp", "prix_hc", "part_solaire_kwh",
-         "part_reseau_kwh", "estimation", "seuil_nuit_cts")
+         "part_reseau_kwh", "estimation", "seuil_nuit_cts", "couleur_hc")
     )
     vide.update({
         "jour_garde": False,
@@ -824,10 +858,12 @@ def calculer(tracer=False, arbitrage="nuit"):
     tarifs = _tarifs()
     if tarifs is not None:
         prix_hp, prix_hc, couleur = tarifs
+        prix_hc, couleur_hc = _hc_de_nuit(prix_hc, couleur)
         resultat.update({
             "couleur": couleur,
             "prix_hp": prix_hp,
             "prix_hc": prix_hc,
+            "couleur_hc": couleur_hc,
             # La chauffe de nuit est toujours chiffrable : tout en HC
             "cout_nuit": besoin * prix_hc,
         })
