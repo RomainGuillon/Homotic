@@ -15,9 +15,14 @@ c'est justement pour ça qu'il faut une barrière automatique.
 
 import ast
 from pathlib import Path
+from unittest.mock import patch
 
 from django.conf import settings
 from django.test import TestCase
+from django.urls import reverse
+
+from core import scenarios_engine
+from core.models import LogEntry, Scenario
 
 
 def _modules_dir():
@@ -563,3 +568,65 @@ class ParenthesageDesConditions(TestCase):
                 {"type": "switch", "controle": "a", "etat": "on"}]}],
         }]
         self.assertIsNotNone(_validate_conditions(conds))
+
+
+class RejeuDesScenarios(TestCase):
+    """Un scénario ne se rejoue après un échec que si son réglage l'autorise."""
+
+    def setUp(self):
+        self.scenario = Scenario.objects.create(
+            name="Prises", definition={"actions": [{"type": "journal", "message": "x"}]}
+        )
+        pause = patch.object(scenarios_engine.time_mod, "sleep")
+        self.pause = pause.start()
+        self.addCleanup(pause.stop)
+
+    def _executer(self, effets, rejouer):
+        self.scenario.rejouer_si_echec = rejouer
+        self.scenario.save()
+        with patch.object(scenarios_engine, "_run_action", side_effect=effets) as action:
+            resultat = scenarios_engine.run_scenario(self.scenario)
+        return resultat, action.call_count
+
+    def test_pas_de_rejeu_par_defaut(self):
+        self.assertFalse(Scenario.objects.get(pk=self.scenario.pk).rejouer_si_echec)
+        resultat, appels = self._executer([RuntimeError("server busy")], rejouer=False)
+        self.assertFalse(resultat)
+        self.assertEqual(appels, 1)
+        self.pause.assert_not_called()
+
+    def test_rejoue_jusqu_au_succes(self):
+        resultat, appels = self._executer(
+            [RuntimeError("server busy"), "ok"], rejouer=True
+        )
+        self.assertTrue(resultat)
+        self.assertEqual(appels, 2)
+        self.pause.assert_called_once_with(scenarios_engine.PAUSE_ENTRE_ESSAIS_S)
+        self.assertEqual(LogEntry.objects.filter(level=LogEntry.WARNING).count(), 1)
+        self.assertFalse(LogEntry.objects.filter(level=LogEntry.ERROR).exists())
+
+    def test_abandonne_apres_le_dernier_essai(self):
+        resultat, appels = self._executer(RuntimeError("server busy"), rejouer=True)
+        self.assertFalse(resultat)
+        self.assertEqual(appels, scenarios_engine.ESSAIS_MAX)
+        self.assertEqual(self.pause.call_count, scenarios_engine.ESSAIS_MAX - 1)
+        erreur = LogEntry.objects.get(level=LogEntry.ERROR)
+        self.assertIn("abandon", erreur.message)
+
+    def test_conditions_non_remplies_ne_sont_pas_rejouees(self):
+        self.scenario.definition["conditions"] = [{"type": "inconnue"}]
+        resultat, appels = self._executer([], rejouer=True)
+        self.assertFalse(resultat)
+        self.assertEqual(appels, 0)
+        self.pause.assert_not_called()
+
+    def test_le_switch_de_configuration_bascule_le_reglage(self):
+        connecte(self.client)
+        url = reverse("core:scenario_rejouer", args=[self.scenario.pk])
+        self.client.post(url)
+        self.scenario.refresh_from_db()
+        self.assertTrue(self.scenario.rejouer_si_echec)
+        self.client.post(url)
+        self.scenario.refresh_from_db()
+        self.assertFalse(self.scenario.rejouer_si_echec)
+

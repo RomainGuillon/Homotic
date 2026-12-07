@@ -195,6 +195,7 @@ class Scenario(models.Model):
     name = models.CharField("nom", max_length=100, unique=True)
     description = models.TextField("description", blank=True, default="")
     enabled = models.BooleanField("activé", default=True)
+    rejouer_si_echec = models.BooleanField("rejouer en cas d'échec", default=False)
     definition = models.JSONField("définition", default=dict)
     last_run = models.DateTimeField("dernière exécution", null=True, blank=True)
     last_status = models.CharField("dernier statut", max_length=200, blank=True, default="")

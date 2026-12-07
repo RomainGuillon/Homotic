@@ -382,7 +382,7 @@
           <table class="table table-sm align-middle mb-0">
             <thead>
               <tr>
-                <th>Nom</th><th>Déclencheur</th><th>Dernière exécution</th><th>Actif</th><th class="text-end"></th>
+                <th>Nom</th><th>Déclencheur</th><th>Dernière exécution</th><th>Actif</th><th>Rejouer si échec</th><th class="text-end"></th>
               </tr>
             </thead>
             <tbody>
@@ -402,6 +402,16 @@
                       <div class="form-check form-switch mb-0">
                         <input class="form-check-input" type="checkbox" role="switch"
                                {% if s.enabled %}checked{% endif %} onchange="this.form.submit()">
+                      </div>
+                    </form>
+                  </td>
+                  <td>
+                    <form method="post" action="{% url 'core:scenario_rejouer' s.pk %}">
+                      {% csrf_token %}
+                      <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" role="switch"
+                               aria-label="Rejouer {{ s.name }} en cas d'échec"
+                               {% if s.rejouer_si_echec %}checked{% endif %} onchange="this.form.submit()">
                       </div>
                     </form>
                   </td>

@@ -8,7 +8,8 @@
 """Moteur d'exécution des scénarios.
 
 Un scénario = déclencheur → conditions (toutes doivent être vraies) →
-actions (exécutées dans l'ordre, arrêt à la première erreur).
+actions (exécutées dans l'ordre, arrêt à la première erreur). Un scénario
+marqué « rejouer en cas d'échec » est alors relancé en entier.
 
 Déclencheurs gérés :
 - « heure »  : job cron enregistré dans le scheduler (voir core/scheduler.py)
@@ -33,6 +34,8 @@ from .services import journal, set_control_state, set_variable
 
 MODULE = "scenarios"
 MAX_DEPTH = 3  # profondeur maxi de chaînage scénario -> scénario
+ESSAIS_MAX = 5  # exécutions au total d'un scénario rejouable
+PAUSE_ENTRE_ESSAIS_S = 120
 
 
 # ----------------------------------------------------------------------
@@ -400,6 +403,10 @@ def _run_action(action, depth):
 def run_scenario(scenario, origin="manuel", depth=0, quiet=False):
     """Exécute un scénario (conditions puis actions). Retourne True si OK.
 
+    Si le scénario est marqué « rejouer en cas d'échec », une action en
+    erreur le fait relancer en entier, conditions comprises, après une
+    pause, dans la limite de ``ESSAIS_MAX`` exécutions.
+
     ``quiet`` : ne journalise pas un échec de conditions (utilisé par les
     déclencheurs périodiques pour ne pas inonder le Journal).
     """
@@ -411,6 +418,36 @@ def run_scenario(scenario, origin="manuel", depth=0, quiet=False):
         )
         return False
 
+    essais = ESSAIS_MAX if scenario.rejouer_si_echec else 1
+    for essai in range(1, essais + 1):
+        reussi, erreur = _executer_une_fois(scenario, origin, depth, quiet)
+        if erreur is None:
+            return reussi
+        if essai < essais:
+            journal(
+                f"Scénario « {scenario.name} » : {erreur} — nouvel essai dans "
+                f"{PAUSE_ENTRE_ESSAIS_S // 60} min (essai {essai}/{essais})",
+                module=MODULE,
+                level=LogEntry.WARNING,
+            )
+            time_mod.sleep(PAUSE_ENTRE_ESSAIS_S)
+
+    suffixe = f" (abandon après {essais} essais)" if essais > 1 else ""
+    journal(
+        f"Scénario « {scenario.name} » : {erreur}{suffixe}",
+        module=MODULE,
+        level=LogEntry.ERROR,
+    )
+    return False
+
+
+def _executer_une_fois(
+    scenario: Scenario, origin: str, depth: int, quiet: bool
+) -> tuple[bool, str | None]:
+    """Une exécution du scénario : (réussite, erreur d'action ou None).
+
+    Des conditions non remplies ne sont pas une erreur : rien à rejouer.
+    """
     defn = scenario.definition or {}
     ok, why = check_conditions(defn.get("conditions", []))
     if not ok:
@@ -419,7 +456,7 @@ def run_scenario(scenario, origin="manuel", depth=0, quiet=False):
         scenario.save(update_fields=["last_run", "last_status"])
         if not quiet:
             journal(f"Scénario « {scenario.name} » non exécuté : {why}", module=MODULE)
-        return False
+        return False, None
 
     for i, action in enumerate(defn.get("actions", []), start=1):
         try:
@@ -429,17 +466,12 @@ def run_scenario(scenario, origin="manuel", depth=0, quiet=False):
             scenario.last_run = timezone.now()
             scenario.last_status = f"erreur action {i} : {exc}"
             scenario.save(update_fields=["last_run", "last_status"])
-            journal(
-                f"Scénario « {scenario.name} » : erreur action {i} : {exc}",
-                module=MODULE,
-                level=LogEntry.ERROR,
-            )
-            return False
+            return False, f"erreur action {i} : {exc}"
 
     scenario.last_run = timezone.now()
     scenario.last_status = f"OK ({origin})"
     scenario.save(update_fields=["last_run", "last_status"])
-    return True
+    return True, None
 
 
 def run_scenario_async(scenario, origin="manuel", quiet=False):

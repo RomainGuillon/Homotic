@@ -264,6 +264,18 @@ def scenario_toggle(request, pk):
 
 
 @require_POST
+def scenario_rejouer(request, pk):
+    scenario = get_object_or_404(Scenario, pk=pk)
+    scenario.rejouer_si_echec = not scenario.rejouer_si_echec
+    scenario.save(update_fields=["rejouer_si_echec"])
+    etat = "activé" if scenario.rejouer_si_echec else "désactivé"
+    journal(
+        f"Rejeu en cas d'échec {etat} : « {scenario.name} »", module="scenarios"
+    )
+    return redirect("core:configuration")
+
+
+@require_POST
 def scenario_run(request, pk):
     scenario = get_object_or_404(Scenario, pk=pk)
     run_scenario_async(scenario, origin="test manuel")

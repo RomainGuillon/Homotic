@@ -34,6 +34,7 @@ urlpatterns = [
     path("scenarios/<int:pk>/modifier/", views_scenarios.scenario_edit, name="scenario_edit"),
     path("scenarios/<int:pk>/supprimer/", views_scenarios.scenario_delete, name="scenario_delete"),
     path("scenarios/<int:pk>/basculer/", views_scenarios.scenario_toggle, name="scenario_toggle"),
+    path("scenarios/<int:pk>/rejouer/", views_scenarios.scenario_rejouer, name="scenario_rejouer"),
     path("scenarios/<int:pk>/tester/", views_scenarios.scenario_run, name="scenario_run"),
     path("module/<str:name>/", views.module_tab, name="module_tab"),
 ]
