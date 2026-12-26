@@ -7,7 +7,7 @@
 
 from django.urls import path
 
-from . import views, views_scenarios
+from . import api_widget, views, views_scenarios
 
 app_name = "core"
 
@@ -36,5 +36,6 @@ urlpatterns = [
     path("scenarios/<int:pk>/basculer/", views_scenarios.scenario_toggle, name="scenario_toggle"),
     path("scenarios/<int:pk>/rejouer/", views_scenarios.scenario_rejouer, name="scenario_rejouer"),
     path("scenarios/<int:pk>/tester/", views_scenarios.scenario_run, name="scenario_run"),
+    path("api/widget/", api_widget.etat_logement, name="api_widget"),
     path("module/<str:name>/", views.module_tab, name="module_tab"),
 ]

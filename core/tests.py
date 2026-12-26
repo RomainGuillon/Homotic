@@ -630,3 +630,115 @@ class RejeuDesScenarios(TestCase):
         self.scenario.refresh_from_db()
         self.assertFalse(self.scenario.rejouer_si_echec)
 
+
+
+class ApiWidget(TestCase):
+    """Lecture seule de l'état du logement pour l'écran externe.
+
+    Elle doit rester derrière la connexion, ne jamais agir sur rien, et un
+    module en panne ne doit pas empêcher les autres de répondre.
+    """
+
+    def _activer(self, *noms):
+        from core.models import Module
+
+        for nom in noms:
+            Module.objects.create(name=nom, label=nom, enabled=True)
+
+    def _api_factice(self, configure=True):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(configured=lambda: configure)
+
+    def test_refusee_sans_session(self):
+        reponse = self.client.get("/api/widget/")
+        self.assertEqual(reponse.status_code, 302)
+        self.assertIn("/comptes/login/", reponse["Location"])
+
+    def test_aucune_ecriture(self):
+        connecte(self.client)
+        self.assertEqual(self.client.post("/api/widget/").status_code, 405)
+
+    def test_sans_module_actif_la_liste_est_vide(self):
+        connecte(self.client)
+        reponse = self.client.get("/api/widget/")
+        self.assertEqual(reponse.status_code, 200)
+        self.assertEqual(reponse.json()["modules"], {})
+
+    def test_un_module_actif_apparait_sous_son_nom(self):
+        connecte(self.client)
+        self._activer("tempo")
+        from core import api_widget
+
+        with patch.dict(api_widget.LECTEURS, {"tempo": lambda api: {"couleur": "Bleu"}}), patch(
+            "core.api_widget.importlib.import_module", return_value=self._api_factice()
+        ):
+            reponse = self.client.get("/api/widget/")
+        self.assertEqual(reponse.json()["modules"], {"tempo": {"couleur": "Bleu"}})
+
+    def test_module_non_configure(self):
+        connecte(self.client)
+        self._activer("tempo")
+        with patch(
+            "core.api_widget.importlib.import_module", return_value=self._api_factice(configure=False)
+        ):
+            reponse = self.client.get("/api/widget/")
+        self.assertEqual(reponse.json()["modules"]["tempo"], {"non_configure": True})
+
+    def test_un_module_en_panne_n_arrete_pas_les_autres(self):
+        connecte(self.client)
+        self._activer("tempo", "clim")
+
+        def en_panne(api):
+            raise RuntimeError("secret interne")
+
+        from core import api_widget
+
+        lecteurs = {"tempo": en_panne, "clim": lambda api: {"unites": []}}
+        with patch.dict(api_widget.LECTEURS, lecteurs), patch(
+            "core.api_widget.importlib.import_module", return_value=self._api_factice()
+        ):
+            reponse = self.client.get("/api/widget/")
+        modules = reponse.json()["modules"]
+        self.assertEqual(modules["clim"], {"unites": []})
+        self.assertEqual(modules["tempo"], {"erreur": "Données indisponibles"})
+        self.assertNotIn("secret interne", reponse.content.decode())
+
+    def test_un_module_inconnu_est_ignore(self):
+        connecte(self.client)
+        self._activer("exemple")
+        self.assertEqual(self.client.get("/api/widget/").json()["modules"], {})
+
+    def test_lecteur_enphase_calcule_l_autonomie(self):
+        from types import SimpleNamespace
+
+        from core import api_widget
+
+        mesures = {
+            "production_w": 2000.0, "consumption_w": 1000.0, "grid_import_w": 0.0,
+            "grid_export_w": 1000.0, "solar_to_house_w": 1000.0, "production_wh_today": 5.0,
+            "consumption_wh_today": 4.0, "import_wh_today": 1.0, "export_wh_today": 2.0,
+        }
+        api = SimpleNamespace(get_energy_cached=lambda: (mesures, None, ""))
+        resultat = api_widget._enphase(api)
+        self.assertEqual(resultat["autonomie_pct"], 100)
+        self.assertEqual(resultat["production_w"], 2000.0)
+
+    def test_lecteur_enphase_sans_donnees(self):
+        from types import SimpleNamespace
+
+        from core import api_widget
+
+        api = SimpleNamespace(get_energy_cached=lambda: (None, None, "Envoy injoignable"))
+        self.assertEqual(api_widget._enphase(api), {"erreur": "Envoy injoignable"})
+
+    def test_lecteur_clim_traduit_les_modes(self):
+        from types import SimpleNamespace
+
+        from core import api_widget
+
+        unites = [{"label": "Salon", "on": True, "mode": "cool", "temperature": 24, "room_temperature": 26}]
+        api = SimpleNamespace(get_units_cached=lambda: (unites, None, ""), MODES_FR={"cool": "Froid"})
+        resultat = api_widget._clim(api)
+        self.assertEqual(resultat["unites"][0]["mode"], "Froid")
+        self.assertTrue(resultat["unites"][0]["marche"])
