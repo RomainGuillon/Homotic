@@ -35,15 +35,25 @@ def _courbe(points):
     return [{"t": p["end_at"], "kw": p["kw"]} for p in (points or [])]
 
 
+def _production_mesuree():
+    """Production du jour comme l'affiche Homotic : cloud Enphase prolongé par l'Envoy local."""
+    from modules.enphase.fonctions import info
+
+    points = info.production_reelle()
+    return [{"t": instant, "kw": kw} for instant, kw in (points or [])]
+
+
 def _courbes_enphase():
-    """Courbes du jour (pas de 15 min) du cloud Enphase, ou rien s'il n'est pas configuré."""
+    """Courbes du jour : production mesurée (cloud + Envoy), consommation du cloud si configuré."""
     from modules.enphase.fonctions import cloud
 
+    production = _section(_production_mesuree)
     if not cloud.cloud_configured():
-        return None
-    production, _ts, _erreur = cloud.get_production_curve_cached()
-    consommation, _ts2, _erreur2 = cloud.get_consumption_curve_cached()
-    return {"production": _courbe(production), "consommation": _courbe(consommation)}
+        return {"production": production, "consommation": []} if production else None
+    consommation, _ts, _erreur = cloud.get_consumption_curve_cached()
+    if not production:
+        production = _courbe(cloud.get_production_curve_cached()[0])
+    return {"production": production, "consommation": _courbe(consommation)}
 
 
 def _section(lecteur, *arguments):

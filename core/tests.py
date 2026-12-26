@@ -709,6 +709,27 @@ class ApiWidget(TestCase):
         self._activer("exemple")
         self.assertEqual(self.client.get("/api/widget/").json()["modules"], {})
 
+    def test_courbe_de_production_vient_de_la_liaison_d_homotic(self):
+        from datetime import datetime
+        from types import SimpleNamespace
+
+        from core import api_widget
+
+        instant = datetime(2026, 12, 26, 14, 0)
+        info = SimpleNamespace(production_reelle=lambda: [(instant, 1.5)])
+        cloud = SimpleNamespace(
+            cloud_configured=lambda: True,
+            get_consumption_curve_cached=lambda: ([{"end_at": 1, "kw": 2.0}], None, ""),
+            get_production_curve_cached=lambda: ([{"end_at": 5, "kw": 0.5}], None, ""),
+        )
+        modules = {
+            "modules.enphase.fonctions": SimpleNamespace(info=info, cloud=cloud),
+        }
+        with patch.dict("sys.modules", modules):
+            courbes = api_widget._courbes_enphase()
+        self.assertEqual(courbes["production"], [{"t": instant, "kw": 1.5}])
+        self.assertEqual(courbes["consommation"], [{"t": 1, "kw": 2.0}])
+
     def test_lecteur_enphase_calcule_l_autonomie(self):
         from types import SimpleNamespace
 
