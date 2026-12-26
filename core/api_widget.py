@@ -30,12 +30,42 @@ from .models import Module
 journaux = logging.getLogger(__name__)
 
 
+def _courbe(points):
+    """[{end_at, kw}] -> [{"t": horodatage, "kw": puissance}]."""
+    return [{"t": p["end_at"], "kw": p["kw"]} for p in (points or [])]
+
+
+def _courbes_enphase():
+    """Courbes du jour (pas de 15 min) du cloud Enphase, ou rien s'il n'est pas configuré."""
+    from modules.enphase.fonctions import cloud
+
+    if not cloud.cloud_configured():
+        return None
+    production, _ts, _erreur = cloud.get_production_curve_cached()
+    consommation, _ts2, _erreur2 = cloud.get_consumption_curve_cached()
+    return {"production": _courbe(production), "consommation": _courbe(consommation)}
+
+
+def _section(lecteur, *arguments):
+    """Valeur d'une partie facultative d'un module, ou None si elle echoue."""
+    try:
+        return lecteur(*arguments)
+    except Exception as exc:  # une partie en panne ne doit pas faire perdre le reste du module
+        journaux.warning("API widget : %s indisponible : %s", lecteur.__name__, exc)
+        return None
+
+
 def _enphase(api):
     donnees, ts, erreur = api.get_energy_cached()
     if donnees is None:
         return {"erreur": erreur}
     conso = donnees["consumption_w"]
-    autonomie = round(100 * donnees["solar_to_house_w"] / conso) if conso > 0 else None
+    autonomie = round(100 * min(donnees["solar_to_house_w"] / conso, 1.0)) if conso > 0 else None
+    conso_jour = donnees.get("consumption_wh_today") or 0.0
+    autonomie_jour = None
+    if conso_jour > 0:
+        autoconso = max(conso_jour - (donnees.get("import_wh_today") or 0.0), 0.0)
+        autonomie_jour = round(100 * min(autoconso / conso_jour, 1.0))
     return {
         "mesure_le": ts,
         "ancienne": bool(erreur),
@@ -45,10 +75,12 @@ def _enphase(api):
         "reseau_export_w": donnees["grid_export_w"],
         "solaire_vers_maison_w": donnees["solar_to_house_w"],
         "autonomie_pct": autonomie,
+        "autonomie_jour_pct": autonomie_jour,
         "production_jour_wh": donnees["production_wh_today"],
         "consommation_jour_wh": donnees["consumption_wh_today"],
         "import_jour_wh": donnees["import_wh_today"],
         "export_jour_wh": donnees["export_wh_today"],
+        "courbes": _section(_courbes_enphase),
     }
 
 
@@ -96,12 +128,22 @@ def _clim(api):
     return {
         "mesure_le": ts,
         "ancienne": bool(erreur),
+        "options": {
+            "modes": [{"code": code, "libelle": libelle} for code, libelle in api.MODE_OPTIONS],
+            "ventilations": list(api.FAN_OPTIONS),
+            "balayages": list(api.SWING_OPTIONS),
+            "temperature_min": api.TEMP_MIN,
+            "temperature_max": api.TEMP_MAX,
+        },
         "unites": [
             {
+                "piece": u.get("room"),
                 "nom": u.get("label"),
                 "marche": bool(u.get("on")),
-                "mode": api.MODES_FR.get(u.get("mode"), u.get("mode")),
+                "mode": u.get("mode"),
                 "consigne": u.get("temperature"),
+                "ventilation": u.get("fan_mode"),
+                "balayage": u.get("swing"),
                 "temperature_piece": u.get("room_temperature"),
             }
             for u in unites
@@ -124,15 +166,32 @@ def _verisure(api):
     }
 
 
+def _prises_tuya(api):
+    prises, _ts, _erreur = api.get_plugs_cached()
+    return [
+        {
+            "id": p.get("id"),
+            "nom": p.get("name"),
+            "en_ligne": p.get("online"),
+            "code": p.get("switch_code"),
+            "etat": bool(p.get("state")),
+        }
+        for p in (prises or [])
+    ]
+
+
 def _tuya(api):
     capteurs, ts, erreur = api.get_sensors_cached()
     if capteurs is None:
         return {"erreur": erreur}
+    prises = _section(_prises_tuya, api)
     return {
         "mesure_le": ts,
         "ancienne": bool(erreur),
+        "prises": prises or [],
         "capteurs": [
             {
+                "en_ligne": c.get("online"),
                 "nom": c.get("name"),
                 "temperature": c.get("temperature"),
                 "humidite": c.get("humidity"),
@@ -152,7 +211,72 @@ def _arlo(api):
         "mesure_le": ts,
         "ancienne": bool(erreur),
         "mode": api.MODES.get(code, code),
-        "cameras": [{"nom": c.get("nom"), "batterie": c.get("batterie")} for c in cameras],
+        "code_mode": code,
+        "modes": etat.get("modes_possibles") or [],
+        "cameras": [
+            {
+                "nom": c.get("nom"),
+                "batterie": c.get("batterie"),
+                "signal": c.get("signal"),
+                "image": c.get("image"),
+            }
+            for c in cameras
+        ],
+    }
+
+
+def _solcast(api):
+    resume = api.get_summary()
+    return {
+        "aujourdhui_kwh": resume.get("today_kwh"),
+        "demain_kwh": resume.get("tomorrow_kwh"),
+        "prevision": [{"t": p["time"], "kw": p["pv_kw"]} for p in resume["periods"]],
+    }
+
+
+def _heure_demarrage(api):
+    from modules.heure_demarrage.fonctions import calcul, machines
+
+    ballon = calcul.dernier_resultat()
+    plan = machines.dernier_resultat()
+    creneau = ballon.get("creneau")
+    return {
+        "chauffe_eau": {
+            "heure": ballon.get("heure"),
+            "mode": ballon.get("mode"),
+            "duree_min": ballon.get("duree_min"),
+            "creneau": (
+                {
+                    "debut": creneau["debut"],
+                    "fin": creneau["fin"],
+                    "surplus_kwh": creneau.get("surplus_kwh"),
+                }
+                if creneau
+                else None
+            ),
+            "calcule_le": ballon.get("quand"),
+            "erreur": ballon.get("erreur"),
+        },
+        "machines": {
+            "jamais_calcule": plan.get("jamais_calcule"),
+            "perime": plan.get("perime"),
+            "calcule_le": plan.get("quand"),
+            "appareils": [
+                {
+                    "nom": groupe["nom"],
+                    "cycles": [
+                        {
+                            "nom": c.get("nom_affiche") or c.get("libelle"),
+                            "heure": c.get("heure"),
+                            "conseil": c.get("conseil"),
+                            "cout_cts": c.get("cout_c"),
+                        }
+                        for c in groupe["cycles"]
+                    ],
+                }
+                for groupe in plan.get("par_appareil") or []
+            ],
+        },
     }
 
 
@@ -164,6 +288,8 @@ LECTEURS = {
     "verisure": _verisure,
     "tuya": _tuya,
     "arlo": _arlo,
+    "solcast": _solcast,
+    "heure_demarrage": _heure_demarrage,
 }
 
 
@@ -171,7 +297,7 @@ def _lire_module(nom, lecteur):
     """Valeurs d'un module, ou la raison pour laquelle il n'en donne pas."""
     try:
         api = importlib.import_module(f"modules.{nom}.fonctions.api")
-        if not api.configured():
+        if not getattr(api, "configured", lambda: True)():
             return {"non_configure": True}
         return lecteur(api)
     except Exception as exc:  # un module en panne ne doit pas casser les autres

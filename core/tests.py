@@ -722,6 +722,7 @@ class ApiWidget(TestCase):
         api = SimpleNamespace(get_energy_cached=lambda: (mesures, None, ""))
         resultat = api_widget._enphase(api)
         self.assertEqual(resultat["autonomie_pct"], 100)
+        self.assertEqual(resultat["autonomie_jour_pct"], 75)
         self.assertEqual(resultat["production_w"], 2000.0)
 
     def test_lecteur_enphase_sans_donnees(self):
@@ -738,7 +739,77 @@ class ApiWidget(TestCase):
         from core import api_widget
 
         unites = [{"label": "Salon", "on": True, "mode": "cool", "temperature": 24, "room_temperature": 26}]
-        api = SimpleNamespace(get_units_cached=lambda: (unites, None, ""), MODES_FR={"cool": "Froid"})
+        api = SimpleNamespace(
+            get_units_cached=lambda: (unites, None, ""),
+            MODE_OPTIONS=[("cool", "Froid")],
+            FAN_OPTIONS=["auto"],
+            SWING_OPTIONS=["stop"],
+            TEMP_MIN=16,
+            TEMP_MAX=32,
+        )
         resultat = api_widget._clim(api)
-        self.assertEqual(resultat["unites"][0]["mode"], "Froid")
+        self.assertEqual(resultat["unites"][0]["mode"], "cool")
         self.assertTrue(resultat["unites"][0]["marche"])
+        self.assertEqual(resultat["options"]["temperature_min"], 16)
+        self.assertEqual(resultat["options"]["modes"][0], {"code": "cool", "libelle": "Froid"})
+
+    def test_lecteur_heure_demarrage_sans_calcul_ne_plante_pas(self):
+        from core import api_widget
+
+        resultat = api_widget._heure_demarrage(None)
+        self.assertIsNone(resultat["chauffe_eau"]["heure"])
+        self.assertTrue(resultat["machines"]["jamais_calcule"])
+        self.assertEqual(resultat["machines"]["appareils"], [])
+
+    def test_lecteur_tuya_donne_capteurs_et_prises(self):
+        from types import SimpleNamespace
+
+        from core import api_widget
+
+        api = SimpleNamespace(
+            get_sensors_cached=lambda: ([{"name": "Salon", "online": True, "temperature": 21.5, "humidity": 50}], None, ""),
+            get_plugs_cached=lambda: ([{"id": "p1", "name": "Lave-linge", "online": True, "switch_code": "switch_1", "state": 1}], None, ""),
+        )
+        resultat = api_widget._tuya(api)
+        self.assertEqual(resultat["capteurs"][0]["nom"], "Salon")
+        self.assertEqual(resultat["prises"], [{"id": "p1", "nom": "Lave-linge", "en_ligne": True, "code": "switch_1", "etat": True}])
+
+    def test_une_partie_facultative_en_panne_ne_fait_pas_perdre_le_module(self):
+        from types import SimpleNamespace
+
+        from core import api_widget
+
+        api = SimpleNamespace(
+            get_sensors_cached=lambda: ([], None, ""),
+            get_plugs_cached=lambda: (_ for _ in ()).throw(RuntimeError("tuya")),
+        )
+        resultat = api_widget._tuya(api)
+        self.assertEqual(resultat["prises"], [])
+        self.assertEqual(resultat["capteurs"], [])
+
+    def test_lecteur_solcast_resume_la_prevision(self):
+        from datetime import datetime
+        from types import SimpleNamespace
+
+        from core import api_widget
+
+        resume = {"today_kwh": 16.8, "tomorrow_kwh": 9.3, "periods": [{"time": datetime(2026, 12, 26, 12), "pv_kw": 2.5}]}
+        resultat = api_widget._solcast(SimpleNamespace(get_summary=lambda: resume))
+        self.assertEqual(resultat["aujourdhui_kwh"], 16.8)
+        self.assertEqual(resultat["prevision"][0]["kw"], 2.5)
+
+    def test_lecteur_arlo_donne_les_modes(self):
+        from types import SimpleNamespace
+
+        from core import api_widget
+
+        etat = {
+            "code": "armHome",
+            "modes_possibles": [{"code": "armHome", "libelle": "En présence"}],
+            "cameras": [{"nom": "Entrée", "batterie": 80, "signal": 3, "image": "https://exemple/i.jpg"}],
+        }
+        api = SimpleNamespace(etat_cached=lambda: (etat, None, ""), MODES={"armHome": "En présence"})
+        resultat = api_widget._arlo(api)
+        self.assertEqual(resultat["code_mode"], "armHome")
+        self.assertEqual(resultat["modes"][0]["libelle"], "En présence")
+        self.assertEqual(resultat["cameras"][0]["image"], "https://exemple/i.jpg")
