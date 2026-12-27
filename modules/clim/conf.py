@@ -32,3 +32,12 @@ try:
     INFOS = build_info_entries()
 except Exception:
     INFOS = []
+# Appuis sur les boutons Allumer / Éteindre de l'onglet, utilisables comme
+# déclencheurs de scénario.
+try:
+    from modules.clim.fonctions.evenements import construire_evenements
+
+    EVENEMENTS = construire_evenements()
+except Exception:
+    EVENEMENTS = []
+    

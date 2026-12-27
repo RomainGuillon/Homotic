@@ -14,6 +14,7 @@ Tout ce qu'un module peut déclarer, et ce que le socle en fait.
 | `TACHES` | `list` | non | Tâches de fond |
 | `SCENARIO` | `list` | non | Actions proposées dans l'éditeur |
 | `INFOS` | `list` | non | Lectures proposées dans l'éditeur |
+| `EVENEMENTS` | `list` | non | Appuis proposés comme déclencheurs : `nom`, `description`. Le module les signale avec `on_module_event(module, nom)` |
 | `BESOINS` | `list` | non | Données attendues d'un autre module — voir [9. Liaisons](09-liaisons-entre-modules.md) |
 
 ## `TACHES` — tâches de fond

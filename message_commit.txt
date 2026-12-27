@@ -1,24 +1,10 @@
-Chauffe-eau : les heures creuses ne gagnent qu'à partir de 10 centimes d'écart
+Heure calculée : un départ par heure publiée, et non plus par jour
 
-Avec « optimiser », la chauffe partait en heures creuses dès qu'elles
-coûtaient moins, même de quelques centimes. C'est en dessous de l'erreur
-d'une prévision solaire : une éclaircie de plus que prévu efface l'écart,
-alors qu'une chauffe partie la nuit ne profite plus de rien.
+Le 21/11/2026, Chauffe-eau-ON est parti à 04:00 (calcul de nuit), puis
+les recalculs de jour ont publié 12:30 : rien n'est parti, le repère
+declenche_<pk> bloquait toute la journée. Le repère retient désormais
+la date et l'heure visée : une nouvelle heure réarme le déclencheur,
+la même heure ne part qu'une fois pendant le rattrapage.
 
-- nouveau réglage ecart_nuit_cts (carte « Variables du module »), en
-  centimes, 10 par défaut ; 0 = comportement d'avant ;
-- calcul.calculer : la nuit ne l'emporte que si elle fait gagner au moins
-  ce seuil (« moins de 10 centimes » garde la journée, 10 tout rond
-  bascule) ; à coût égal, la journée gagne toujours ;
-- le résultat porte seuil_nuit_cts et jour_garde ; l'onglet, le bloc du
-  tableau de bord et le détail du calcul (Journal) disent quand c'est le
-  seuil qui a gardé la journée ;
-- ce qui ne bouge pas : sans « optimiser », le créneau solaire est retenu
-  tel quel ; une journée sans aucun surplus prévu n'a pas de créneau, donc
-  rien à comparer, et reste en heures creuses ; l'arbitrage « jour » et
-  les machines ne sont pas concernés ;
-- le réglage est publié comme variable globale, comme les autres.
-
-14 tests ajoutés ; les 293 tests du projet passent.
-
-Documentation (FR) mise à jour.
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Whjxct177mYXxKf3Xp711k

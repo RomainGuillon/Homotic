@@ -15,6 +15,7 @@ Déclencheurs gérés :
 - « heure »  : job cron enregistré dans le scheduler (voir core/scheduler.py)
 - « bouton » : appui sur un bouton poussoir du tableau de bord
 - « switch » : bascule d'un switch du tableau de bord (état visé)
+- « evenement » : appui signalé par un module (contrat EVENEMENTS)
 - « manuel » : bouton Tester, ou action « lancer un scénario » d'un autre scénario
 
 Note : une action « régler un switch » ne redéclenche PAS les scénarios de ce
@@ -74,6 +75,11 @@ def _catalogue(attr):
 def available_functions():
     """Fonctions d'ACTION des modules actifs (contrat SCENARIO)."""
     return _catalogue("SCENARIO")
+
+
+def available_evenements():
+    """Événements signalés par les modules actifs (contrat EVENEMENTS)."""
+    return _catalogue("EVENEMENTS")
 
 
 def available_infos(types=("valeur",)):
@@ -509,3 +515,21 @@ def on_control_event(control):
             run_scenario_async(s, origin=origin)
             launched += 1
     return launched
+
+
+def on_module_event(module: str, evenement: str) -> int:
+    """Lance les scénarios déclenchés par un événement d'un module.
+
+    Retourne le nombre de scénarios lancés.
+    """
+    lances = 0
+    for scenario in Scenario.objects.filter(enabled=True):
+        trigger = (scenario.definition or {}).get("trigger", {})
+        if (
+            trigger.get("type") == "evenement"
+            and trigger.get("module") == module
+            and trigger.get("nom") == evenement
+        ):
+            run_scenario_async(scenario, origin=f"événement {module}.{evenement}")
+            lances += 1
+    return lances

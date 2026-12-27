@@ -15,11 +15,16 @@ from django.views.decorators.http import require_POST
 
 from . import scheduler
 from .models import Control, Scenario, Variable
-from .scenarios_engine import available_functions, available_infos, run_scenario_async
+from .scenarios_engine import (
+    available_evenements,
+    available_functions,
+    available_infos,
+    run_scenario_async,
+)
 from .services import journal
 
 TRIGGER_TYPES = (
-    "heure", "heure_calculee", "changement", "periodique", "bouton", "switch", "manuel",
+    "heure", "heure_calculee", "changement", "periodique", "bouton", "switch", "evenement", "manuel",
 )
 CONDITION_TYPES = ("switch", "plage", "variable", "info")
 ACTION_TYPES = ("fonction", "switch", "scenario", "journal", "variable", "info_var")
@@ -126,6 +131,10 @@ def _validate_definition(raw):
             return None, "Heure du déclencheur invalide (format HH:MM)."
     if trigger.get("type") in ("bouton", "switch") and not trigger.get("controle"):
         return None, "Déclencheur : choisir un bouton ou un switch."
+    if trigger.get("type") == "evenement" and not (
+        trigger.get("module") and trigger.get("nom")
+    ):
+        return None, "Déclencheur : choisir le bouton du module."
     if trigger.get("type") == "heure_calculee":
         if trigger.get("source") == "info":
             if not (trigger.get("module") and trigger.get("fonction")):
@@ -177,6 +186,7 @@ def _editor_context(scenario=None):
         "editor_data": {
             "fonctions": available_functions(),
             "infos": available_infos(),
+            "evenements": available_evenements(),
             "boutons": [
                 {"name": c.name, "label": c.label}
                 for c in Control.objects.filter(type=Control.BUTTON)

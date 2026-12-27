@@ -24,6 +24,7 @@ Il se crée depuis **Configuration → Nouveau scénario**.
 | **Toutes les X minutes** | Périodique, avec fenêtre horaire optionnelle | Sert de « tant que » / « jusqu'à ce que » |
 | **Appui sur un bouton** | Immédiat | |
 | **Bascule d'un switch** | Quand le switch passe à ON ou à OFF | |
+| **Appui sur un bouton d'un module** | Immédiat, après une commande réussie | Boutons Allumer / Éteindre de l'onglet Climatisation ; la télécommande et les actions de scénario ne le déclenchent pas |
 
 ### Heure calculée
 

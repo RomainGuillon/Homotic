@@ -47,6 +47,7 @@
             <option value="periodique">Toutes les X minutes</option>
             <option value="bouton">Appui sur un bouton</option>
             <option value="switch">Bascule d'un switch</option>
+            <option value="evenement">Appui sur un bouton d'un module</option>
           </select>
         </div>
         <div class="col-6 col-md-2" id="trigger-heure-box" hidden>
@@ -118,6 +119,10 @@
             <option value="on">ON</option>
             <option value="off">OFF</option>
           </select>
+        </div>
+        <div class="col-12 col-md-5" id="trigger-evenement-box" hidden>
+          <label class="form-label small">Bouton du module</label>
+          <select id="trigger-evenement" class="form-select"></select>
         </div>
         <div class="col-12" id="trigger-periodique-aide" hidden>
           <div class="form-text">« Toutes les X min » + conditions = « tant que » ·
@@ -296,6 +301,7 @@ function showTriggerBoxes() {
   document.getElementById('trigger-bouton-box').hidden = t !== 'bouton';
   document.getElementById('trigger-switch-box').hidden = t !== 'switch';
   document.getElementById('trigger-etat-box').hidden = t !== 'switch';
+  document.getElementById('trigger-evenement-box').hidden = t !== 'evenement';
 }
 document.getElementById('trigger-type').addEventListener('change', showTriggerBoxes);
 document.getElementById('trigger-source').addEventListener('change', showTriggerBoxes);
@@ -720,6 +726,10 @@ document.getElementById('scenario-form').addEventListener('submit', () => {
     trigger.controle = document.getElementById('trigger-switch').value;
     trigger.etat = document.getElementById('trigger-etat').value;
   }
+  if (t === 'evenement') {
+    const e = DATA.evenements[parseInt(document.getElementById('trigger-evenement').value, 10)];
+    if (e) { trigger.module = e.module; trigger.nom = e.nom; }
+  }
   document.getElementById('definition-input').value = JSON.stringify({
     trigger,
     conditions: collectContainer(document.getElementById('conditions-list')),
@@ -761,6 +771,10 @@ if (tt === 'switch') {
   document.getElementById('trigger-switch').innerHTML = controlOptions(DATA.switchs, init.trigger.controle);
   document.getElementById('trigger-etat').value = init.trigger.etat || 'on';
 }
+document.getElementById('trigger-evenement').innerHTML = groupedOptions(
+  DATA.evenements,
+  tt === 'evenement' ? findIdx(DATA.evenements, init.trigger) : undefined,
+  '(aucun module avec boutons)');
 showTriggerBoxes();
 (init.conditions || []).forEach(c => addCondition(c.type, c));
 (init.actions || []).forEach(a => addAction(a.type, a));

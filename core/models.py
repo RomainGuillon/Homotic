@@ -238,6 +238,8 @@ class Scenario(models.Model):
         if ttype == "switch":
             etat = "activé" if t.get("etat") == "on" else "désactivé"
             return f"Switch « {t.get('controle', '?')} » {etat}"
+        if ttype == "evenement":
+            return f"Événement « {t.get('nom', '?')} » du module {t.get('module', '?')}"
         return "Manuel / autre scénario"
 
 

@@ -12,7 +12,7 @@ from django.shortcuts import redirect, render
 
 from core.services import get_setting, journal, set_setting
 
-from ..fonctions import api
+from ..fonctions import api, evenements
 
 
 def _save_params(request):
@@ -63,6 +63,7 @@ def onglet(request):
                     api.set_unit(room, power="on", **_reglages_allumage(request))
                 else:
                     api.set_unit(room, power="off")
+                evenements.signaler_appui(room, on)
                 messages.success(request, f"Climatisation {'allumée' if on else 'éteinte'}.")
             elif action == "set":
                 room = request.POST.get("room", "")

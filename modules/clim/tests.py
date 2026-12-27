@@ -15,10 +15,14 @@ renvoyée telle quelle à la commande est refusée par Hi-Kumo
 """
 
 from types import SimpleNamespace
+from unittest.mock import patch
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
-from .fonctions import api
+from core.models import Scenario
+from core.scenarios_engine import on_module_event
+
+from .fonctions import api, evenements
 
 
 def _appareil(**valeurs):
@@ -69,3 +73,63 @@ class ExtractionEtat(SimpleTestCase):
         self.assertEqual(statut["fan_mode"], "high")
         self.assertEqual(statut["swing"], "both")
         self.assertFalse(statut["on"])
+
+
+class CatalogueDesAppuis(SimpleTestCase):
+
+    def test_deux_appuis_par_unite(self):
+        unites = [{"room": "chambre", "label": "Chambre"}]
+        with patch.object(evenements, "_cached_units", return_value=unites):
+            noms = [e["nom"] for e in evenements.construire_evenements()]
+        self.assertEqual(noms, ["allumer_chambre", "eteindre_chambre"])
+
+    def test_aucune_unite(self):
+        with patch.object(evenements, "_cached_units", return_value=[]):
+            self.assertEqual(evenements.construire_evenements(), [])
+
+
+class DeclenchementParAppui(TestCase):
+
+    def _creer(self, nom, evenement, actif=True):
+        trigger = {"type": "evenement", "module": "clim", "nom": evenement}
+        return Scenario.objects.create(
+            name=nom, enabled=actif, definition={"trigger": trigger}
+        )
+
+    def test_lance_seulement_le_scenario_du_bouton_appuye(self):
+        attendu = self._creer("on", "allumer_chambre")
+        self._creer("off", "eteindre_chambre")
+        self._creer("inactif", "allumer_chambre", actif=False)
+        with patch("core.scenarios_engine.run_scenario_async") as lancer:
+            self.assertEqual(on_module_event("clim", "allumer_chambre"), 1)
+        self.assertEqual(lancer.call_args.args[0], attendu)
+
+
+class BoutonsDeLOnglet(SimpleTestCase):
+
+    def _appuyer(self, on, erreur=None):
+        from django.test import RequestFactory
+
+        from .onglet import views
+
+        requete = RequestFactory().post(
+            "/", {"action": "power", "room": "chambre", "on": on}
+        )
+        with (
+            patch.object(views.api, "set_unit", side_effect=erreur),
+            patch.object(views.evenements, "signaler_appui") as signaler,
+            patch.object(views, "messages"),
+            patch.object(views, "redirect"),
+        ):
+            views.onglet(requete)
+        return signaler
+
+    def test_allumer_signale_l_appui(self):
+        self._appuyer("1").assert_called_once_with("chambre", True)
+
+    def test_eteindre_signale_l_appui(self):
+        self._appuyer("0").assert_called_once_with("chambre", False)
+
+    def test_commande_en_echec_ne_signale_rien(self):
+        self._appuyer("1", erreur=RuntimeError("hors ligne")).assert_not_called()
+
